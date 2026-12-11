@@ -1,0 +1,25 @@
+# ========
+# captured on: test fixture for tests/test_core.cpp (fold_perf_script)
+# ========
+lambda-calc  4242 1000.000001:     1001001 cycles:u: 
+	    55d0c0a1b2c3 substitute+0x1f (/p/bin/lc-profile)
+	    55d0c0a1b400 normalize+0x40 (/p/bin/lc-profile)
+	    55d0c0a1b500 main+0x10 (/p/bin/lc-profile)
+	    7f0011223344 __libc_start_call_main+0x7a (/usr/lib64/libc.so.6)
+
+lambda-calc  4242 1000.001002:     1001001 cycles:u: 
+	    55d0c0a1b2c3 substitute+0x22 (/p/bin/lc-profile)
+	    55d0c0a1b400 normalize+0x40 (/p/bin/lc-profile)
+	    55d0c0a1b500 main+0x10 (/p/bin/lc-profile)
+	    7f0011223344 __libc_start_call_main+0x7a (/usr/lib64/libc.so.6)
+
+lambda-calc  4242 1000.002003:     1001001 cycles:u: 
+	    55d0c0a1b600 std::vector<int, std::allocator<int> >::push_back(int const&)+0x9 (/p/bin/lc-profile)
+	    55d0c0a1b500 main+0x22 (/p/bin/lc-profile)
+	    7f0011223344 __libc_start_call_main+0x7a (/usr/lib64/libc.so.6)
+
+lambda-calc  4242 1000.003004:     1001001 cycles: 
+	ffffffff8a001000 entry_SYSCALL_64+0x0 ([kernel.kallsyms])
+	    7f00112299aa [unknown] (/usr/lib64/libc.so.6)
+	    55d0c0a1b500 main+0x30 (/p/bin/lc-profile)
+

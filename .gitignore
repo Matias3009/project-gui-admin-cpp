@@ -1,0 +1,5 @@
+build/
+bin/
+MINIDOC.md
+*.o
+*.d

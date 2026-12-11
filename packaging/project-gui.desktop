@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=project-gui
+GenericName=C/C++ Project Manager
+Comment=Manage C/C++ projects: templates, libraries, Makefiles, flags, git, debugger and profiler
+Exec=project-gui %f
+Icon=applications-development
+Terminal=false
+Categories=Development;Building;
+Keywords=C;C++;make;Makefile;gcc;clang;gdb;perf;project;
+StartupNotify=true
+StartupWMClass=project-gui

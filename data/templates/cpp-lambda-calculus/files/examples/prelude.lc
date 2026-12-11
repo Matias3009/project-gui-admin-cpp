@@ -1,0 +1,79 @@
+-- prelude.lc -- data and control flow built from nothing but functions.
+-- Run:  make run      (or ./bin/lambda examples/prelude.lc)
+
+-- ===== identity and friends ===========================================
+let I = \x. x                      -- returns its argument
+let K = \x y. x                    -- ignores the second argument
+let S = \x y z. x z (y z)          -- S and K alone can express any program
+S K K a                            -- S K K behaves like I
+
+-- ===== booleans: a boolean CHOOSES between two values =================
+let true  = \t f. t
+let false = \t f. f
+let if    = \b then else. b then else
+let not   = \b. b false true
+let and   = \a b. a b false
+let or    = \a b. a true b
+if true yes no
+and true (not false)
+:assert or false false == false
+
+-- ===== Church numerals: n = "apply f n times" ==========================
+let 0 = \f x. x
+let 1 = \f x. f x
+let 2 = \f x. f (f x)
+let 3 = \f x. f (f (f x))
+let succ  = \n f x. f (n f x)       -- one more application
+let plus  = \m n f x. m f (n f x)   -- m applications after n applications
+let mult  = \m n f. m (n f)         -- apply (n f) m times
+let pow   = \b e. e b               -- exponentiation is just application!
+let pred  = \n f x. n (\g h. h (g f)) (\u. x) (\u. u)   -- the famous trick
+let minus = \m n. n pred m
+let is_zero? = \n. n (\x. false) true
+let leq   = \m n. is_zero? (minus m n)
+let eq    = \m n. and (leq m n) (leq n m)
+let 4 = succ 3
+let 5 = plus 2 3
+let 10 = mult 2 5
+
+succ 2
+plus 2 3
+mult 3 3
+pow 2 3
+pred 4
+minus 10 3
+is_zero? 0
+eq (mult 2 3) (plus 3 3)
+
+-- ===== pairs and lists ================================================
+let pair   = \a b f. f a b          -- a pair waits for a function to give a, b to
+let first  = \p. p true
+let second = \p. p false
+let nil    = \c n. n                -- a list is its own fold (right fold)
+let cons   = \h t c n. c h (t c n)
+let sum    = \l. l plus 0
+let length = \l. l (\h acc. succ acc) 0
+let map    = \f l c n. l (\h t. c (f h) t) n
+first (pair a b)
+second (pair a b)
+sum (cons 1 (cons 2 (cons 3 nil)))
+length (cons a (cons b (cons c nil)))
+sum (map succ (cons 1 (cons 2 nil)))
+
+-- ===== recursion without names: the Y combinator ======================
+-- Y f = f (Y f): a fixed point, so a function can call "itself"
+let Y    = \f. (\x. f (x x)) (\x. f (x x))
+let fact = Y (\self n. (is_zero? n) 1 (mult n (self (pred n))))
+let fib  = Y (\self n. (leq n 1) n (plus (self (pred n)) (self (minus n 2))))
+fact 3
+fact 4
+fib 5                              -- fib 6 already takes minutes: normal order recomputes shared work,
+                                   -- and Church pred/minus are slow. Try :trace on with fact 2.
+
+-- ===== checks: run with  make test ====================================
+:assert plus 2 2 == 4
+:assert mult 2 5 == 10
+:assert fact 3 == mult 2 3
+:assert pred 0 == 0
+:assert not (eq 2 3) == true
+:assert (\x. \y. x) y == \z. y      -- capture-avoiding: not \y. y
