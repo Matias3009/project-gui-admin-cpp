@@ -2,7 +2,7 @@
 
 # Prompt: implement the Profiler & flame graphs module
 
-You are working on **project-gui**, a wxWidgets (3.2, GTK3) C++20 program
+You are working on **project-gui**, a C++20 program with a Dear ImGui GUI (SDL3 + OpenGL 3)
 that manages C/C++ projects. Read `docs/prompts/README.md`, `CLAUDE.md` and
 `include/modules/module.hpp` first. The module exists as a placeholder in
 `src/modules/profiler/profiler_module.cpp`; replace the placeholder page
@@ -74,15 +74,15 @@ the FlameGraph scripts:
 
 ## Design
 
-- Core, no wx: `flamegraph.hpp` (above) and
+- Core, no GUI: `flamegraph.hpp` (above) and
   `include/core/profile_runs.hpp`: list/create/delete recordings in
   `.pgui/profile/`, read/write `meta.ini`, build the perf command lines
   (quoted with `shell_quote`), read `perf_event_paranoid`.
 - GUI: `src/modules/profiler/profiler_panel.{hpp,cpp}`; the module's
-  `create_panel()` returns it, `implemented()` returns true,
+  `draw()` draws it, `implemented()` returns true,
   `on_project_changed()` reloads the recordings.
 - Heavy work (folding big perf scripts, rendering) on a `std::thread`,
-  results posted back with `CallAfter`; `perf record` and `perf script`
+  results posted back with `gui::post()`; `perf record` and `perf script`
   run through `ctx.runner` (perf script output to a file:
   `perf script -i ... > .pgui/profile/<id>/perf.script`).
 - Settings (`[profile]` in project.pgui): `tool = perf`, `frequency = 999`,

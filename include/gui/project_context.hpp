@@ -76,6 +76,9 @@ public:
     // called after open/close/apply and when dirty changes (MainFrame refreshes)
     std::function<void()> on_changed;
 
+    // opens File > Settings (set by MainFrame; used by the Editor module)
+    std::function<void()> show_settings;
+
 private:
     bool open_ = false;
     bool dirty_ = false;

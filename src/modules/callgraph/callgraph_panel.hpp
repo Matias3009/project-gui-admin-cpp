@@ -2,106 +2,95 @@
 //
 // Left: a searchable list of the project's functions (all, or only those
 // never called). Right: GraphCanvas, the call graph around the focused
-// function, laid out by layered_layout(). The toolbar runs the analysis
-// (analyze_project() on a worker thread, results posted back with
-// CallAfter) and sets depth, direction and filters.
+// function, laid out by layered_layout() and drawn with ImGui's draw lists.
+// The toolbar runs the analysis (analyze_project() on a worker thread,
+// results posted back to the GUI thread) and sets depth, direction and
+// filters.
 #pragma once
 
 #include "core/callgraph.hpp"
 #include "core/graph_layout.hpp"
 
-#include <wx/geometry.h>
-#include <wx/panel.h>
+#include <imgui.h>
 
 #include <atomic>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <set>
+#include <string>
 #include <thread>
-
-class wxButton;
-class wxCheckBox;
-class wxChoice;
-class wxGauge;
-class wxListBox;
-class wxSearchCtrl;
-class wxSpinCtrl;
-class wxStaticText;
+#include <vector>
 
 namespace pgui {
 
 class ProjectContext;
 struct AnalysisResult;
 
-// Draws a CallGraph; pan with the mouse, zoom with Ctrl+wheel.
-class GraphCanvas : public wxWindow {
+// Draws a CallGraph; pan by dragging or with the wheel, zoom with Ctrl+wheel.
+class GraphCanvas {
 public:
-    explicit GraphCanvas(wxWindow* parent);
-
     // (const CallGraph& g, std::optional<std::size_t> focus, std::set<std::size_t> unreachable,
     //  const std::filesystem::path& root)
-    // shows G (FOCUS and UNREACHABLE are indices in G); lays it out and fits it
+    // shows G (FOCUS and UNREACHABLE are indices in G); it is laid out and
+    // fitted at the next draw()
     void set_graph(const CallGraph& g, std::optional<std::size_t> focus, std::set<std::size_t> unreachable,
                    const std::filesystem::path& root);
 
-    // (const wxString& text) shown in the middle when there is no graph
-    void set_message(const wxString& text);
+    // (const std::string& text) shown in the middle when there is no graph
+    void set_message(const std::string& text);
 
-    // zooms so that the whole graph is visible
-    void fit();
+    // zooms so that the whole graph is visible (at the next draw())
+    void fit() { fit_pending_ = true; }
 
-    // the node under the mouse in the last right click (index in the graph)
-    std::optional<std::size_t> context_node() const { return context_; }
+    // draws the canvas over the remaining space of the current window
+    void draw();
 
     // node clicked / double-clicked / right-clicked (index in the graph)
     std::function<void(std::size_t)> on_select, on_activate, on_context;
 
 private:
-    void on_paint(wxPaintEvent&);
-    void on_size(wxSizeEvent&);
-    void on_left_down(wxMouseEvent&);
-    void on_left_up(wxMouseEvent&);
-    void on_motion(wxMouseEvent&);
-    void on_wheel(wxMouseEvent&);
-    void on_double(wxMouseEvent&);
-    void on_right(wxMouseEvent&);
-    void on_key(wxKeyEvent&);
-
-    // (const wxPoint& screen) the node at SCREEN, if any
-    std::optional<std::size_t> hit(const wxPoint& screen) const;
-    // (double factor, const wxPoint& around) zooms keeping AROUND still
-    void zoom(double factor, const wxPoint& around);
+    // measures the labels and lays the graph out (needs a frame: fonts)
+    void measure();
+    // fits the graph into the canvas of SIZE
+    void do_fit(ImVec2 size);
+    // (ImVec2 local) the node at LOCAL (relative to the canvas), if any
+    std::optional<std::size_t> hit(ImVec2 local) const;
+    // (double factor, ImVec2 around) zooms keeping AROUND (local) still
+    void zoom(double factor, ImVec2 around);
     // the label drawn for node I
-    wxString label(std::size_t i) const;
+    std::string label(std::size_t i) const;
 
     CallGraph graph_;
     LayoutResult layout_;
     std::vector<double> widths_;
-    std::optional<std::size_t> focus_, selected_, hover_, context_;
+    std::optional<std::size_t> focus_, selected_, hover_;
     std::set<std::size_t> unreachable_;
     // colour index of each node (by file) and the legend entries
     std::vector<int> colour_;
-    std::vector<std::pair<wxString, int>> legend_;
-    wxString message_;
-    // view transform: screen = world * scale_ + offset_
+    std::vector<std::pair<std::string, int>> legend_;
+    std::string message_;
+    // world sizes, from the font size at measure()
+    double unit_ = 1, font_size_ = 14, node_height_ = 26;
+    // view transform: local = world * scale_ + offset_
     double scale_ = 1;
-    wxPoint2DDouble offset_{0, 0};
-    // panning
-    bool dragging_ = false, moved_ = false;
-    wxPoint drag_start_;
-    wxPoint2DDouble offset_start_;
-    bool fitted_ = false;
+    ImVec2 offset_{0, 0};
+    bool moved_ = false, measure_pending_ = false, fit_pending_ = false;
+    ImVec2 last_size_{0, 0};
 };
 
 // The module page.
-class CallGraphPanel : public wxPanel {
+class CallGraphPanel {
 public:
-    CallGraphPanel(wxWindow* parent, ProjectContext& ctx);
-    ~CallGraphPanel() override;
+    explicit CallGraphPanel(ProjectContext& ctx);
+    ~CallGraphPanel();
 
     // a project was opened, closed or saved: load its cached graph
     void project_changed();
+
+    // draws the page
+    void draw();
 
 private:
     void analyze(bool force);
@@ -115,7 +104,7 @@ private:
     void focus_on(std::size_t node);
     void open_definition(std::size_t node);
     void export_graph(bool svg);
-    void show_context_menu(std::size_t view_node);
+    void draw_node_menu();
     // index in graph_ of node I of view_
     std::size_t original(std::size_t i) const;
 
@@ -126,17 +115,17 @@ private:
     std::optional<std::size_t> focus_;
     // graph_ indices shown in the list, in list order
     std::vector<std::size_t> list_nodes_;
-    std::string status_base_;
+    std::string status_base_, status_;
 
-    wxButton *analyze_, *rebuild_, *fit_, *export_;
-    wxChoice *direction_, *filter_;
-    wxSpinCtrl* depth_;
-    wxCheckBox* project_only_;
-    wxSearchCtrl* search_;
-    wxListBox* list_;
-    wxStaticText* status_;
-    wxGauge* gauge_;
-    GraphCanvas* canvas_;
+    int direction_ = 0, depth_ = 2, filter_ = 0;
+    bool project_only_ = true;
+    std::string search_;
+    float list_width_ = 240;
+    float progress_ = 0;
+    // the node of the open context menu (index in graph_)
+    std::size_t menu_node_ = 0;
+    bool open_menu_ = false;
+    GraphCanvas canvas_;
 
     std::thread worker_;
     std::shared_ptr<std::atomic<bool>> cancel_;

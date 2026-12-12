@@ -45,6 +45,8 @@ usage:
       --kind K           executable | static | shared | library (blank projects)
       --toolchain T      gcc | clang (default gcc)
       --lib ID           add a library (repeatable; see `project-gui libs`)
+      --bundle-libs      clone the vendored (git) libraries now and keep
+                         them in the project (committed, not git-ignored)
       --no-git           do not run git init
       --no-minidoc       do not copy tools/minidoc.el
       --no-sample        blank project without a hello-world source
@@ -113,6 +115,7 @@ int cmd_new(const std::vector<std::string>& args)
         else if (a == "--toolchain") o.toolchain = toolchain_from(next());
         else if (a == "--lib") o.libraries.push_back(next());
         else if (a == "--no-git") o.git_init = false;
+        else if (a == "--bundle-libs") o.bundle_libraries = true;
         else if (a == "--no-minidoc") o.minidoc = false;
         else if (a == "--no-sample") o.sample_code = false;
         else if (starts_with(a, "--")) throw std::runtime_error("unknown option " + a);

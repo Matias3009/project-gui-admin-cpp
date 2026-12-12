@@ -1,66 +1,78 @@
-// main_frame.hpp -- the application object and the main window.
+// main_frame.hpp -- the main window and the GUI main loop (Dear ImGui on
+// SDL3 + OpenGL 3).
 //
 //   +-------------------------------------------------------------+
-//   | menu: File  Build  Project  Tools  Help                     |
+//   | menu: File  Build  Project  Tools  View  Help               |
 //   | toolbar: New Open Save | Build Run Terminal Test Clean Stop |
 //   +-------------------------------------------------------------+
-//   | Overview | Libraries | Build | Layout | Git | Tools         |   <- tabs
+//   | Overview | Libraries | Build | Layout | Git | Editor | ...  |   <- tabs
 //   |                                                             |      (a welcome page
 //   |                                                             |       when no project
 //   +-------------------------------------------------------------+       is open)
 //   | output of make / git / ... (LogPanel)                       |
 //   +-------------------------------------------------------------+
+//   | status bar                                                  |
+//   +-------------------------------------------------------------+
 #pragma once
 
+#include "gui/command_runner.hpp"
+#include "gui/dialogs.hpp"
 #include "gui/pages.hpp"
 #include "gui/project_context.hpp"
 #include "modules/module.hpp"
 
-#include <wx/frame.h>
-#include <wx/app.h>
-
+#include <filesystem>
 #include <memory>
+#include <string>
 #include <vector>
-
-class wxListBox;
-class wxMenu;
-class wxNotebook;
-class wxSimplebook;
-class wxSplitterWindow;
 
 namespace pgui {
 
-class CommandRunner;
-class LogPanel;
-
-// The wxWidgets application: creates the main window.
-class PguiApp : public wxApp {
-public:
-    // creates the main window; opens the directory given on the command line
-    bool OnInit() override;
-};
+// (int argc, char** argv)
+// opens the window (a project directory or project.pgui may be given) and
+// runs until it is closed; the exit status
+int run_gui(int argc, char** argv);
 
 // The main window.
-class MainFrame : public wxFrame {
+class MainFrame {
 public:
     // (const std::filesystem::path& open_dir)
-    // builds the window; opens OPEN_DIR when it is not empty
+    // sets up the state; opens OPEN_DIR at the first frame when not empty
     explicit MainFrame(const std::filesystem::path& open_dir);
-    ~MainFrame() override;
+    ~MainFrame();
+
+    MainFrame(const MainFrame&) = delete;
+    MainFrame& operator=(const MainFrame&) = delete;
+
+    // draws one frame of the whole window
+    void draw();
+
+    // the window manager asks to close: may ask to save first
+    void request_quit();
+
+    // true once the window may close
+    bool quit() const { return quit_; }
+
+    // the window title ("* name - path - project-gui")
+    std::string title() const;
+
+    // true while a command runs (the main loop then wakes up more often)
+    bool busy() const { return runner_.busy(); }
 
     // (const std::filesystem::path& dir)
     // opens the project in DIR (offers to import a directory without project.pgui)
     void open_path(const std::filesystem::path& dir);
 
 private:
-    void build_menus();
-    void build_toolbar();
-    wxWindow* build_welcome(wxWindow* parent);
+    void draw_menus();
+    void draw_toolbar();
+    void draw_welcome();
+    void draw_tabs();
+    void handle_shortcuts();
 
-    // refreshes title, pages, menus after any change of the context
+    // refreshes pages after any change of the context
     void on_context_changed();
     void reload_pages();
-    void rebuild_recent();
 
     // file actions
     void new_project();
@@ -69,39 +81,39 @@ private:
     void close_project();
     // stores every page into the project, validates and applies; false on error
     bool save();
-    // asks to save unsaved changes; false when the user cancels
-    bool maybe_save();
+    // (std::function<void()> then)
+    // asks to save unsaved changes, then runs THEN (not when cancelled)
+    void maybe_save(std::function<void()> then);
+    // runs `make deps` (+ commits a bundle) after a project was created
+    void after_create(const CreateOptions& opts);
 
-    // (const std::string& target)
-    // saves if needed and runs `make TARGET`
+    // (const std::string& target) saves if needed and runs `make TARGET`
     void make(const std::string& target);
     // runs `make run` in a terminal window
     void run_in_terminal();
     void open_in_editor(const std::filesystem::path& file);
-    // (bool show) shows or hides the output panel
-    void show_log(bool show);
-
-    void on_close(wxCloseEvent& event);
+    // (const std::string& name) applies and remembers the theme NAME
+    void set_theme(const std::string& name);
 
     ProjectContext ctx_;
     std::vector<std::unique_ptr<ToolModule>> modules_;
-    LogPanel* log_ = nullptr;
-    std::unique_ptr<CommandRunner> runner_;
+    LogPanel log_;
+    CommandRunner runner_{&log_};
+    NewProjectDialog new_dialog_{ctx_};
+    SettingsDialog settings_dialog_{ctx_.settings};
 
-    wxSimplebook* book_ = nullptr;   // page 0: welcome, page 1: project tabs
-    wxNotebook* tabs_ = nullptr;
-    std::vector<ProjectPage*> pages_;
-    // the pages of the tool modules (also in pages_)
-    std::vector<ModulePage*> module_pages_;
-    wxSplitterWindow* split_ = nullptr;
-    // log height before it was hidden
-    int log_height_ = 96;
-    wxListBox* welcome_recent_ = nullptr;
-    wxMenu* recent_menu_ = nullptr;
-    // guards against re-entering on_context_changed while pages load
-    bool refreshing_ = false;
+    std::vector<std::unique_ptr<ProjectPage>> pages_;
+    // the tab to bring to front at the next frame (-1: none)
+    int select_tab_ = -1;
+    bool show_log_ = true;
+    float log_height_ = 150;
+    bool show_theme_editor_ = false, show_about_ = false;
+    std::string status_;
+    std::filesystem::path open_at_start_;
+    bool quit_ = false;
     // ctx_.revision() the pages were last loaded for
     int loaded_revision_ = -1;
+    bool refreshing_ = false;
 };
 
 } // namespace pgui

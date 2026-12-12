@@ -6,8 +6,7 @@
 #include "core/paths.hpp"
 #include "core/strings.hpp"
 #include "gui/command_runner.hpp"
-
-#include <wx/app.h>
+#include "gui/gui_thread.hpp"
 
 #include <mutex>
 #include <thread>
@@ -63,10 +62,9 @@ void ProjectContext::refresh_compile_commands(bool force, std::function<void(boo
         static std::mutex one_at_a_time;
         std::lock_guard<std::mutex> lock(one_at_a_time);
         CompdbResult r = write_compile_commands(p, cat);
-        if (wxTheApp)
-            wxTheApp->CallAfter([r, done]() {
-                if (done) done(r.ok);
-            });
+        gui::post([r, done]() {
+            if (done) done(r.ok);
+        });
     }).detach();
 }
 
@@ -84,7 +82,7 @@ void ProjectContext::reload_templates()
 
 void ProjectContext::log(const std::string& message) const
 {
-    if (runner) runner->log()->append(wxString::FromUTF8(message) + "\n");
+    if (runner) runner->log()->append(message + "\n");
 }
 
 } // namespace pgui

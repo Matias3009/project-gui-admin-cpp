@@ -63,6 +63,12 @@ std::string default_main_makefile(const Project& project);
 // the lines of the managed block in .gitignore (build outputs, vendored dirs)
 std::string gitignore_block(const Project& project, const LibraryCatalog& catalog);
 
+// (const Project& project)
+// true when the project keeps its vendored libraries in the repository
+// ([build] bundle_deps = true): `make deps` drops the clones' .git and they
+// are not git-ignored
+bool bundles_libraries(const Project& project);
+
 // (const std::string& existing, const std::string& block)
 // EXISTING .gitignore text with its project-gui block replaced by BLOCK (or
 // BLOCK appended); every line outside the block is kept as it is

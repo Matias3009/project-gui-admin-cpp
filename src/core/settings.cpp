@@ -25,6 +25,7 @@ Settings Settings::load()
     s.debug_frontend = ini->get("tools", "debug_frontend", "terminal") == "emacs" ? "emacs" : "terminal";
     s.projects_dir = ini->get("paths", "projects_dir", s.projects_dir);
     s.default_toolchain = ini->get("defaults", "toolchain", s.default_toolchain);
+    s.theme = ini->get("gui", "theme", s.theme);
     s.template_dirs = split(ini->get("paths", "template_dirs"), ':');
     remove_word(s.template_dirs, "");
     for (int i = 0; i < 10; ++i) {
@@ -46,6 +47,7 @@ bool Settings::save() const
     ini.set("paths", "projects_dir", projects_dir);
     ini.set("paths", "template_dirs", join(template_dirs, ":"));
     ini.set("defaults", "toolchain", default_toolchain);
+    ini.set("gui", "theme", theme);
     for (std::size_t i = 0; i < recent_projects.size() && i < 10; ++i)
         ini.set("recent", std::to_string(i), recent_projects[i]);
     return ini.save(config_dir() / "settings.ini");

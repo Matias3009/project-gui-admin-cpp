@@ -8,19 +8,11 @@
 #include "core/process.hpp"
 #include "core/strings.hpp"
 #include "gui/command_runner.hpp"
-#include "gui/dialogs.hpp"
 #include "gui/project_context.hpp"
 #include "gui/widgets.hpp"
 #include "modules/module.hpp"
 
-#include <wx/button.h>
-#include <wx/checkbox.h>
-#include <wx/choice.h>
-#include <wx/sizer.h>
-#include <wx/statbox.h>
-#include <wx/wrapsizer.h>
-
-#include <thread>
+#include <imgui.h>
 
 namespace pgui {
 
@@ -28,180 +20,114 @@ namespace fs = std::filesystem;
 
 namespace {
 
-wxString utf8(const std::string& s) { return wxString::FromUTF8(s); }
-
-class EditorPanel : public wxPanel {
+class EditorPanel {
 public:
-    EditorPanel(wxWindow* parent, ProjectContext& ctx) : wxPanel(parent), ctx_(ctx)
+    explicit EditorPanel(ProjectContext& ctx) : ctx_(ctx) { refresh(); }
+
+    void draw()
     {
-        auto* scroll = vscrolled(this);
-        auto* col = new wxBoxSizer(wxVERTICAL);
+        bool open = ctx_.has_project();
+        ui::section("Code editor");
+        ui::text_wrapped(editor_);
+        ui::ButtonRow erow;
+        if (erow.button("Choose editor...") && ctx_.show_settings) ctx_.show_settings();
+        if (erow.button("Open project in editor", nullptr, open))
+            ctx_.runner->launch(ctx_.settings.editor_command(ctx_.project.root), ctx_.project.root);
 
-        // the editor
-        auto* ebox = section(scroll, "Code editor");
-        wxWindow* eb = ebox->GetStaticBox();
-        editor_ = new WrapText(eb, "");
-        ebox->Add(editor_, 0, wxEXPAND | wxALL, 4);
-        auto* erow = button_row();
-        auto* change = new wxButton(eb, wxID_ANY, "Choose editor...");
-        auto* open = new wxButton(eb, wxID_ANY, "Open project in editor");
-        erow->Add(change, 0, wxRIGHT | wxBOTTOM, 4);
-        erow->Add(open, 0, wxRIGHT | wxBOTTOM, 4);
-        ebox->Add(erow, 0, wxEXPAND | wxLEFT | wxRIGHT, 4);
-        col->Add(ebox, 0, wxEXPAND | wxALL, 4);
-
-        // clangd
-        auto* cbox = section(scroll, "clangd: compile_commands.json");
-        wxWindow* cb = cbox->GetStaticBox();
-        clangd_ = new WrapText(cb, "");
-        compdb_ = new WrapText(cb, "");
-        mode_ = new wxChoice(cb, wxID_ANY);
-        mode_->Append(std::vector<wxString>{"Update automatically (on open and Save)", "Only when I ask"});
-        mode_->SetMinSize(wxSize(80, -1));
-        cbox->Add(clangd_, 0, wxEXPAND | wxALL, 4);
-        cbox->Add(compdb_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 4);
-        cbox->Add(mode_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 4);
-        auto* crow = button_row();
-        auto* gen = new wxButton(cb, wxID_ANY, "Generate now");
-        gen->SetToolTip("From the flags of the project's Makefile; no bear needed");
-        auto* bear = new wxButton(cb, wxID_ANY, "With bear (make compdb)");
-        bear->SetToolTip("Records a full rebuild with bear");
-        crow->Add(gen, 0, wxRIGHT | wxBOTTOM, 4);
-        crow->Add(bear, 0, wxRIGHT | wxBOTTOM, 4);
-        cbox->Add(crow, 0, wxEXPAND | wxLEFT | wxRIGHT, 4);
-        cbox->Add(new WrapText(cb,
-                               "clangd finds compile_commands.json at the project root by itself: Emacs eglot "
-                               "(M-x eglot, or eglot-ensure in c-mode hooks) and lsp-mode, VS Code's clangd "
-                               "extension, Neovim's lspconfig, Kate's LSP client. After it changes, restart the "
-                               "server (M-x eglot-reconnect) if completion still uses old flags.",
-                               true),
-                  0, wxEXPAND | wxALL, 4);
-        col->Add(cbox, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 4);
-
-        // Emacs
-        auto* mbox = section(scroll, "Emacs");
-        wxWindow* mb = mbox->GetStaticBox();
-        dirlocals_ = new WrapText(mb, "");
-        mbox->Add(dirlocals_, 0, wxEXPAND | wxALL, 4);
-        auto* mrow = button_row();
-        auto* write_dl = new wxButton(mb, wxID_ANY, "Write .dir-locals.el");
-        write_dl->SetToolTip("compile-command (M-x compile runs make), the M-x gdb command line, projectile commands");
-        auto* dired = new wxButton(mb, wxID_ANY, "Open in Emacs (dired)");
-        mrow->Add(write_dl, 0, wxRIGHT | wxBOTTOM, 4);
-        mrow->Add(dired, 0, wxRIGHT | wxBOTTOM, 4);
-        mbox->Add(mrow, 0, wxEXPAND | wxLEFT | wxRIGHT, 4);
-        gdb_in_emacs_ = new wxCheckBox(mb, wxID_ANY, "Debug inside Emacs (M-x gdb) instead of a terminal");
-        mbox->Add(gdb_in_emacs_, 0, wxALL, 4);
-        mbox->Add(new WrapText(mb,
-                               "Files open through emacsclient; without a running server (M-x server-start, "
-                               "or (server-start) in init.el) a new Emacs starts instead. In M-x gdb, "
-                               "M-x gdb-many-windows shows locals, stack and breakpoints.",
-                               true),
-                  0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 4);
-        col->Add(mbox, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 4);
-
-        scroll->SetSizer(col);
-        auto* sizer = new wxBoxSizer(wxVERTICAL);
-        sizer->Add(scroll, 1, wxEXPAND);
-        SetSizer(sizer);
-
-        change->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-            SettingsDialog dlg(wxGetTopLevelParent(this), ctx_.settings);
-            if (dlg.ShowModal() == wxID_OK) refresh();
-        });
-        open->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-            if (ctx_.has_project())
-                ctx_.runner->launch(ctx_.settings.editor_command(ctx_.project.root), ctx_.project.root);
-        });
-        mode_->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
-            if (loading_ || !ctx_.has_project()) return;
-            ctx_.project.set_extra("editor", "compile_commands", mode_->GetSelection() == 1 ? "manual" : "auto");
+        ui::section("clangd: compile_commands.json");
+        ui::text_wrapped(clangd_);
+        ui::text_wrapped(compdb_, compdb_warn_ ? &ui::kWarning : nullptr);
+        ImGui::BeginDisabled(!open);
+        int mode = manual_ ? 1 : 0;
+        if (ui::combo("##mode", mode, {"Update automatically (on open and Save)", "Only when I ask"})) {
+            manual_ = mode == 1;
+            ctx_.project.set_extra("editor", "compile_commands", manual_ ? "manual" : "auto");
             ctx_.mark_dirty();
-        });
-        gen->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-            compdb_->set_text("Writing compile_commands.json...");
+        }
+        ImGui::EndDisabled();
+        ui::ButtonRow crow;
+        if (crow.button("Generate now", "From the flags of the project's Makefile; no bear needed", open)) {
+            compdb_ = "Writing compile_commands.json...";
             ctx_.refresh_compile_commands(true, [this](bool ok) {
                 ctx_.log(ok ? "wrote compile_commands.json" : "could not write compile_commands.json");
                 refresh();
             });
-        });
-        bear->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-            if (!ctx_.has_project()) return;
+        }
+        if (crow.button("With bear (make compdb)", "Records a full rebuild with bear", open))
             ctx_.runner->run("make compdb", "make compdb", ctx_.project.root, [this](int) { refresh(); });
-        });
-        write_dl->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-            if (!ctx_.has_project()) return;
+        ui::hint("clangd finds compile_commands.json at the project root by itself: Emacs eglot (M-x eglot, or "
+                 "eglot-ensure in c-mode hooks) and lsp-mode, VS Code's clangd extension, Neovim's lspconfig, "
+                 "Kate's LSP client. After it changes, restart the server (M-x eglot-reconnect) if completion "
+                 "still uses old flags.");
+
+        ui::section("Emacs");
+        ui::text_wrapped(dirlocals_);
+        ui::ButtonRow mrow;
+        if (mrow.button("Write .dir-locals.el",
+                        "compile-command (M-x compile runs make), the M-x gdb command line, projectile commands",
+                        open)) {
             std::string err = write_dir_locals(ctx_.project);
             ctx_.log(err.empty() ? "wrote .dir-locals.el" : err);
             refresh();
-        });
-        dired->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-            if (ctx_.has_project())
-                ctx_.runner->launch("emacsclient -n -a emacs " + shell_quote(ctx_.project.root.string()),
-                                    ctx_.project.root);
-        });
-        gdb_in_emacs_->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
-            ctx_.settings.debug_frontend = gdb_in_emacs_->GetValue() ? "emacs" : "terminal";
+        }
+        if (mrow.button("Open in Emacs (dired)", nullptr, open))
+            ctx_.runner->launch("emacsclient -n -a emacs " + shell_quote(ctx_.project.root.string()),
+                                ctx_.project.root);
+        bool gdb_in_emacs = ctx_.settings.debug_frontend == "emacs";
+        if (ImGui::Checkbox("Debug inside Emacs (M-x gdb) instead of a terminal", &gdb_in_emacs)) {
+            ctx_.settings.debug_frontend = gdb_in_emacs ? "emacs" : "terminal";
             ctx_.settings.save();
-        });
-        refresh();
+        }
+        ui::hint("Files open through emacsclient; without a running server (M-x server-start, or "
+                 "(server-start) in init.el) a new Emacs starts instead. In M-x gdb, M-x gdb-many-windows "
+                 "shows locals, stack and breakpoints.");
     }
 
     void refresh()
     {
         const EditorPreset* p = find_editor_preset(ctx_.settings.editor_preset);
         std::string cmd = ctx_.settings.editor.empty() ? "(automatic)" : ctx_.settings.editor;
-        editor_->set_text(utf8("Editor: " + (p ? p->name : ctx_.settings.editor_preset) + "\nOpens files with: " +
-                               cmd));
-        gdb_in_emacs_->SetValue(ctx_.settings.debug_frontend == "emacs");
-        bool open = ctx_.has_project();
-        Enable(open);
+        editor_ = "Editor: " + (p ? p->name : ctx_.settings.editor_preset) + "\nOpens files with: " + cmd;
 
         // clangd presence and version, asked once
-        if (clangd_text_.empty()) {
+        if (clangd_.empty()) {
             auto path = find_executable("clangd");
             if (!path) {
-                clangd_text_ = "clangd is not installed (Debian: apt install clangd, Gentoo: llvm-core/clang).";
+                clangd_ = "clangd is not installed (Debian: apt install clangd, Gentoo: llvm-core/clang).";
             } else {
                 ProcessResult r = run_command("clangd --version");
-                std::string first = split(r.output, '\n').empty() ? "" : trim(split(r.output, '\n')[0]);
-                clangd_text_ = "clangd: " + path->string() + (first.empty() ? "" : "  (" + first + ")");
+                auto lines = split(r.output, '\n');
+                std::string first = lines.empty() ? "" : trim(lines[0]);
+                clangd_ = "clangd: " + path->string() + (first.empty() ? "" : "  (" + first + ")");
             }
         }
-        clangd_->set_text(utf8(clangd_text_));
-        if (!open) {
-            compdb_->set_text("No project open.");
-            dirlocals_->set_text("");
+        compdb_warn_ = false;
+        if (!ctx_.has_project()) {
+            compdb_ = "No project open.";
+            dirlocals_.clear();
             return;
         }
-        loading_ = true;
-        mode_->SetSelection(compile_commands_mode(ctx_.project) == "manual" ? 1 : 0);
-        loading_ = false;
+        manual_ = compile_commands_mode(ctx_.project) == "manual";
         CompdbStatus st = compile_commands_status(ctx_.project, ctx_.effective_catalog());
-        std::string s;
         if (!st.exists) {
-            s = "compile_commands.json: missing.";
+            compdb_ = "compile_commands.json: missing.";
         } else {
-            s = "compile_commands.json: " + std::to_string(st.entries) + " file(s)";
-            if (st.missing) s += "; " + std::to_string(st.missing) + " source file(s) not listed yet";
-            if (st.outdated) s += "; older than the project settings";
-            if (!st.missing && !st.outdated) s += ", up to date";
+            compdb_ = "compile_commands.json: " + std::to_string(st.entries) + " file(s)";
+            if (st.missing) compdb_ += "; " + std::to_string(st.missing) + " source file(s) not listed yet";
+            if (st.outdated) compdb_ += "; older than the project settings";
+            if (!st.missing && !st.outdated) compdb_ += ", up to date";
         }
-        compdb_->set_text(utf8(s));
-        compdb_->set_colour(!st.exists || st.missing || st.outdated ? wxColour(190, 90, 0) : wxNullColour);
+        compdb_warn_ = !st.exists || st.missing || st.outdated;
         auto dl = read_file(ctx_.project.root / ".dir-locals.el");
-        dirlocals_->set_text(!dl ? ".dir-locals.el: none."
-                                 : dl->rfind(kDirLocalsMarker, 0) == 0 ? ".dir-locals.el: written by project-gui."
-                                                                       : ".dir-locals.el: your own (not touched).");
+        dirlocals_ = !dl ? ".dir-locals.el: none."
+                         : dl->rfind(kDirLocalsMarker, 0) == 0 ? ".dir-locals.el: written by project-gui."
+                                                               : ".dir-locals.el: your own (not touched).";
     }
 
 private:
     ProjectContext& ctx_;
-    bool loading_ = false;
-    std::string clangd_text_;
-    WrapText *editor_, *clangd_, *compdb_, *dirlocals_;
-    wxChoice* mode_;
-    wxCheckBox* gdb_in_emacs_;
+    std::string editor_, clangd_, compdb_, dirlocals_;
+    bool compdb_warn_ = false, manual_ = false;
 };
 
 class EditorModule : public ToolModule {
@@ -218,10 +144,10 @@ public:
     }
     std::string settings_section() const override { return "editor"; }
     bool implemented() const override { return true; }
-    wxWindow* create_panel(wxWindow* parent, ProjectContext& ctx) override
+    void draw(ProjectContext& ctx) override
     {
-        panel_ = new EditorPanel(parent, ctx);
-        return panel_;
+        if (!panel_) panel_ = std::make_unique<EditorPanel>(ctx);
+        panel_->draw();
     }
     void on_project_changed(ProjectContext&) override
     {
@@ -229,7 +155,7 @@ public:
     }
 
 private:
-    EditorPanel* panel_ = nullptr;
+    std::unique_ptr<EditorPanel> panel_;
 };
 
 } // namespace

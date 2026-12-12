@@ -29,6 +29,9 @@ struct Settings {
     std::string projects_dir;
     // toolchain preselected for new projects ("gcc" or "clang")
     std::string default_toolchain = "gcc";
+    // the GUI theme: a built-in one ("dark", "light", "classic") or the name
+    // of a theme sheet in ~/.config/project-gui/themes/<name>.ini
+    std::string theme = "dark";
     // more directories with templates
     std::vector<std::string> template_dirs;
     // most recent first, at most 10

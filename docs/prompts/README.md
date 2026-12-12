@@ -13,9 +13,10 @@ module is a tab of its own in the main window.
 | Profiler & flame graphs | done | [profiler.md](profiler.md) | `src/modules/profiler/` | `[profile]` |
 
 The function graph is a worked example of what the other two need: core
-logic with tests in `src/core`, a page deriving from `wxPanel` that
-`create_panel()` returns, background work on a `std::thread` that reports
-back with `CallAfter` (and is joined when the page goes away), and
+logic with tests in `src/core`, a panel class drawn every frame
+(immediate mode) from the module's `draw()`, background work on a
+`std::thread` that reports back with `gui::post()` (`gui/gui_thread.hpp`;
+joined when the panel goes away), and
 `on_project_changed()` to reload. The JSON reader/writer
 (`include/core/json.hpp`) and `Settings::editor_line_command()` (open the
 editor at a line) are there to reuse.
@@ -36,7 +37,7 @@ and an acceptance checklist.
 ## What is already in place for every module
 
 - **Plug-in point**: `include/modules/module.hpp` (`ToolModule`). A module
-  overrides `create_panel()` to replace the placeholder page and sets
+  overrides `draw()` to replace the placeholder page and sets
   `implemented()` to true. Registration: `src/modules/registry.cpp`.
 - **Shared state**: `ProjectContext` (`include/gui/project_context.hpp`):
   the open `Project`, the library catalog, `Settings` (editor and terminal
@@ -58,11 +59,11 @@ and an acceptance checklist.
 
 ## Rules every implementation follows
 
-- Code that does not need wxWidgets goes in `include/core/` + `src/core/`
+- Code that does not need the GUI goes in `include/core/` + `src/core/`
   and gets unit tests in `tests/test_core.cpp` (`make test`, no display).
-  The wx page only shows and triggers.
+  The ImGui page only shows and triggers.
 - Never block the GUI thread: long work goes through `CommandRunner` or a
-  `std::thread` that reports back with `CallAfter`.
+  `std::thread` that reports back with `gui::post()`.
 - Comments directly above declarations are the documentation (minidoc
   style, see the existing headers); `make docs` exports them.
 - C++20, GNU make, g++ (clang must also compile it), `-Wall -Wextra
