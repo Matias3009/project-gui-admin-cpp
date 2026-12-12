@@ -7,11 +7,11 @@
 >   selects it;
 > - without `compile_commands.json` the flags are asked from the project's
 >   Makefile (`make --eval`), so `make compdb` is optional;
-> - extraction lives in `src/core/callgraph_extract.cpp` (wx-free and
+> - extraction lives in `src/core/callgraph_extract.cpp` (GUI-free and
 >   tested against `tests/fixtures/callgraph/`), not in the module directory;
 > - the CLI has `project-gui callgraph` with the same analysis.
 
-You are working on **project-gui**, a wxWidgets (3.2, GTK3) C++20 program
+You are working on **project-gui**, a C++20 program with a Dear ImGui GUI (SDL3 + OpenGL 3)
 that manages C/C++ projects (Makefiles, libraries, git). Read
 `docs/prompts/README.md`, `CLAUDE.md` and `include/modules/module.hpp`
 first. The module exists as a placeholder in
@@ -73,7 +73,7 @@ Preferred backend: **libclang** (C API, `clang-c/Index.h`), driven by
     project root and not under a vendored directory (`third_party/...`, the
     `dir` of every vendored library in the catalog) nor the build dir.
 - Run extraction on a `std::thread`; post progress ("12/40 files") and the
-  result back with `CallAfter`. Cancel when the project closes.
+  result back with `gui::post()`. Cancel when the project closes.
 - Build integration: libclang lives in `$(llvm-config --libdir)` (Gentoo:
   `/usr/lib/llvm/<N>/lib64/libclang.so`, Debian: `libclang-dev`). In the
   Makefile, detect it with `llvm-config` (or `LIBCLANG_DIR=`); when absent,
@@ -84,7 +84,7 @@ Preferred backend: **libclang** (C API, `clang-c/Index.h`), driven by
   scanning each function body (lines between its definition and the next)
   for `name(` tokens of known functions. Mark the graph "approximate".
 
-## Data model and cache (core, no wx)
+## Data model and cache (core, no GUI)
 
 `include/core/callgraph.hpp` / `src/core/callgraph.cpp`:
 
@@ -108,7 +108,7 @@ nlohmann_json is available on the development machine
 also fine. Do not add a hard dependency that is not packaged on Debian and
 Gentoo.
 
-## Layout (core, no wx, unit-tested)
+## Layout (core, no GUI, unit-tested)
 
 `include/core/graph_layout.hpp`: layered (Sugiyama) layout:
 1. break cycles by reversing back edges found with DFS (keep them marked);
@@ -118,7 +118,7 @@ Gentoo.
 5. x coordinates: place in order with node widths + gaps, then a few
    passes pulling nodes toward the median of their neighbours.
 Output: a position per node and a polyline per edge. Node width comes from
-a callback (the GUI measures text), so the layout stays wx-free.
+a callback (the GUI measures text), so the layout stays GUI-free.
 
 ## Editor at a line
 
@@ -144,8 +144,8 @@ max_nodes = 300                  # above this, require a focus function
 - `src/modules/callgraph/extractor_libclang.cpp`, `extractor_ctags.cpp`
   (behind one interface `std::unique_ptr<Extractor> make_extractor(...)`)
 - `src/modules/callgraph/callgraph_panel.{hpp,cpp}` (toolbar + canvas,
-  `wxScrolledCanvas` + `wxGraphicsContext` for anti-aliased drawing)
-- `callgraph_module.cpp`: `implemented()` true, `create_panel()` returns
+  drawn with ImGui's `ImDrawList`, anti-aliased)
+- `callgraph_module.cpp`: `implemented()` true, `draw()` draws
   the new panel, `on_project_changed()` loads the cache of the new project
 - `Makefile`: libclang detection, the module sources (already picked up by
   the `src/modules/*/*.cpp` wildcard)

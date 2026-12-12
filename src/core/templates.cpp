@@ -132,6 +132,15 @@ void git_init(const fs::path& dir, std::vector<std::string>& log)
                                "), commit from the Git tab");
 }
 
+// true when P uses a vendored (git) library
+bool has_vendored(const Project& p, const LibraryCatalog& catalog)
+{
+    LibraryCatalog cat = catalog.with_project(p);
+    for (const auto& id : cat.resolve(p.libraries))
+        if (const Library* lib = cat.find(id); lib && lib->kind == LibraryKind::Vendored) return true;
+    return false;
+}
+
 void copy_minidoc(const fs::path& dir, std::vector<std::string>& log)
 {
     std::error_code ec;
@@ -234,6 +243,7 @@ CreateResult create_project(const CreateOptions& opts, const LibraryCatalog& cat
     }
     if (opts.minidoc) copy_minidoc(res.dir, res.log);
 
+    if (opts.bundle_libraries) p.set_extra("build", "bundle_deps", "true");
     try {
         p.save();
     } catch (const std::exception& e) {
@@ -245,6 +255,12 @@ CreateResult create_project(const CreateOptions& opts, const LibraryCatalog& cat
     res.log.push_back("generated " + join(g.written, ", "));
     for (const auto& w : g.warnings) res.log.push_back("warning: " + w);
 
+    if (opts.bundle_libraries && opts.fetch_now && has_vendored(p, catalog)) {
+        // the clones become part of the project before the first commit
+        ProcessResult r = run_command("make deps", res.dir);
+        res.log.push_back(r.ok() ? "bundled the vendored libraries (make deps)"
+                                 : "make deps failed (run it again later): " + trim(r.output));
+    }
     if (opts.git_init) git_init(res.dir, res.log);
     res.ok = true;
     return res;

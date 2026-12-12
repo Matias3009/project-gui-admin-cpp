@@ -35,10 +35,10 @@ public:
     std::string settings_section() const override { return "analysis"; }
     bool implemented() const override { return true; }
 
-    wxWindow* create_panel(wxWindow* parent, ProjectContext& ctx) override
+    void draw(ProjectContext& ctx) override
     {
-        panel_ = new CallGraphPanel(parent, ctx);
-        return panel_;
+        if (!panel_) panel_ = std::make_unique<CallGraphPanel>(ctx);
+        panel_->draw();
     }
 
     void on_project_changed(ProjectContext&) override
@@ -47,7 +47,7 @@ public:
     }
 
 private:
-    CallGraphPanel* panel_ = nullptr;
+    std::unique_ptr<CallGraphPanel> panel_;
 };
 
 } // namespace

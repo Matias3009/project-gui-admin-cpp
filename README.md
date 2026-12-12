@@ -1,6 +1,6 @@
 # project-gui
 
-A desktop program (wxWidgets, GTK3) to **manage C and C++ projects**: start
+A desktop program (Dear ImGui on SDL3 + OpenGL 3) to **manage C and C++ projects**: start
 from a template or a blank project, pick libraries from a catalog (SDL3,
 OpenGL, ImGui, ncurses, wxWidgets, fmt...), set compiler, standard and
 flags, lay out directories, and use git, all without hand-writing a
@@ -11,7 +11,7 @@ Every managed project still builds with plain `make`, with or without
 project-gui installed.
 
 ```
-make            # bin/project-gui
+make            # bin/project-gui (clones Dear ImGui into third_party/ if it is not installed)
 make run        # open the GUI
 make test       # core unit tests (no display needed)
 make e2e        # create a project from every template with the CLI and build it
@@ -41,6 +41,19 @@ line and scroll vertically only, so the window stays usable at about
 divider to resize it. The output panel at the bottom can be resized by
 dragging, or hidden with its **Hide** button, the toolbar's output button
 or Ctrl+J. Command status also shows in the status bar.
+
+### Themes
+
+**View > Theme** switches between the built-in **dark** (default), **light**
+and **classic** themes and the *theme sheets*: small INI files with Dear
+ImGui style values and colours. `data/themes/` ships `nord`,
+`gruvbox-dark` and `solarized-light`; your own go in
+`~/.config/project-gui/themes/` (same name = yours wins). **View > Edit
+theme...** opens Dear ImGui's style editor on the current theme: changes
+show at once, and **Save** writes them as a sheet and selects it. **View >
+Edit the theme sheet** opens the file in your editor, **Reload the theme**
+applies it. The choice is remembered (`[gui] theme` in the settings). The
+format is in [data/themes/README.md](data/themes/README.md).
 
 ## How a managed project is built
 
@@ -114,6 +127,13 @@ shows what is installed (and the Debian/Gentoo package when not). A
 project can define its own libraries (Custom library... button), stored as
 `[library.<id>]` sections in its `project.pgui`.
 
+Vendored libraries are normally git-ignored clones that `make deps` (and
+the first build) fetch. Tick **Bundle the git libraries into the project**
+in New project (CLI: `--bundle-libs`) to keep them in the project instead:
+they are cloned right away, lose their `.git`, are not git-ignored and are
+committed with the project (`[build] bundle_deps = true` in
+`project.pgui`; set it by hand on an existing project, then `make deps`).
+
 ## Templates
 
 | Template | Language | Libraries |
@@ -158,7 +178,7 @@ commands are set in File > Settings (defaults: `$VISUAL`/`$EDITOR`,
 The same binary works without a display:
 
 ```
-project-gui new NAME [--template ID] [--lang c|c++] [--kind K] [--toolchain gcc|clang] [--lib ID]...
+project-gui new NAME [--template ID] [--lang c|c++] [--kind K] [--toolchain gcc|clang] [--lib ID]... [--bundle-libs]
 project-gui regen [DIR]           # rewrite .pgui/*.mk after editing project.pgui by hand
 project-gui import [DIR]          # start managing an existing directory
 project-gui add-lib DIR ID...     # / remove-lib
@@ -284,14 +304,16 @@ project-gui dir-locals [DIR]   # write .dir-locals.el
 ## Source layout
 
 ```
-include/core, src/core     no wxWidgets: INI, JSON, project model, library catalog,
+include/core, src/core     no GUI code: INI, JSON, project model, library catalog,
                            Makefile generator, templates, git, settings, call graph
                            extraction/cache/layout, debugger/profiler commands,
                            flame graphs, editor presets (unit-tested)
 include/cli, src/cli       the subcommands
-include/gui, src/gui       wx: main window, pages, dialogs, async command runner
+include/gui, src/gui       Dear ImGui: main loop, main window, pages, dialogs, popups,
+                           themes, async command runner
 include/modules, src/modules   tool modules: editor, function graph, debugger, profiler
-data/                      libraries.ini, templates/, tools/minidoc.el
+data/                      libraries.ini, templates/, themes/, tools/minidoc.el
+third_party/imgui          Dear ImGui, cloned by the first build when not installed
 docs/prompts/              specifications of the modules
 tests/                     test_core.cpp (make test), e2e.sh (make e2e), fixtures/
 ```
@@ -301,13 +323,22 @@ binary, then `$(PREFIX)/share/project-gui` (`make install`).
 
 ## Dependencies
 
-- Debian 13: `sudo apt install build-essential libwxgtk3.2-dev git pkg-config`
+- Debian 13: `sudo apt install build-essential libsdl3-dev libgl-dev git pkg-config`
   (+ `libclang-dev` for the exact function graph; `clang`, `bear`, `gdb`,
   `graphviz` for the clang toolchain / compdb / debugging / SVG export)
-- Gentoo: `sys-devel/gcc x11-libs/wxGTK:3.2-gtk3 dev-vcs/git dev-util/pkgconf`
+- Gentoo: `sys-devel/gcc media-libs/libsdl3 virtual/opengl dev-vcs/git dev-util/pkgconf`
   (+ `llvm-core/clang` for libclang)
 - Tools: `gdb`, `perf` (Debian `linux-perf`, Gentoo `dev-util/perf`),
   `clangd`, and optionally `valgrind`, `lldb`, `kcachegrind`.
+
+The GUI is [Dear ImGui](https://github.com/ocornut/imgui) on SDL3 and
+OpenGL 3. An installed Dear ImGui >= 1.92 with its SDL3/OpenGL3 backends and
+`imgui_stdlib` (found with `pkg-config imgui`) is used when there is one;
+otherwise the first `make` (or `make deps`) clones the pinned tag
+(`IMGUI_REF`, v1.93.1) into `third_party/imgui` and compiles it with the
+program. `make IMGUI=vendored` forces the clone, `make distclean` removes it.
+File dialogs are SDL3's (xdg-desktop-portal or zenity); without either, a
+path can be typed instead.
 
 The libraries of the templates (SDL3, ncurses...) are only needed to build
 those templates.

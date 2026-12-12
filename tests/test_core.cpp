@@ -183,7 +183,16 @@ void test_config_mk()
     generate_config_mk(p, catalog(), &warnings);
     CHECK(warnings.size() == 1 && has(warnings[0], "C++ only"));
 
+    // bundled libraries: config.mk asks rules.mk to drop the clones' .git
+    p.language = Language::Cxx;
+    p.libraries = {"imgui-sdl3"};
+    CHECK(!has(generate_config_mk(p, catalog(), nullptr), "BUNDLE_DEPS"));
+    p.set_extra("build", "bundle_deps", "true");
+    CHECK(bundles_libraries(p));
+    CHECK(has(generate_config_mk(p, catalog(), nullptr), "BUNDLE_DEPS  := yes"));
+
     std::string rules = generate_rules_mk();
+    CHECK(has(rules, "rm -rf $@/.git"));
     CHECK(has(rules, "\n\t$(CXX) $(ALL_CPPFLAGS)")); // recipes have real tabs
     CHECK(!has(rules, "\\t"));
 }
@@ -194,6 +203,12 @@ void test_gitignore()
     p.libraries = {"stb"};
     std::string block = gitignore_block(p, catalog());
     CHECK(has(block, "/build/") && has(block, "/third_party/stb/"));
+    {
+        Project b = p;
+        b.set_extra("build", "bundle_deps", "true"); // bundled: committed, not ignored
+        std::string bb = gitignore_block(b, catalog());
+        CHECK(has(bb, "/build/") && !has(bb, "/third_party/stb/"));
+    }
     std::string user = "*.log\nsecret.txt\n";
     std::string merged = merge_gitignore(user, block);
     CHECK(has(merged, "*.log") && has(merged, "/build/"));

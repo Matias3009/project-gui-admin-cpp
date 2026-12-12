@@ -2,7 +2,7 @@
 
 # Prompt: implement the Debugger module
 
-You are working on **project-gui**, a wxWidgets (3.2, GTK3) C++20 program
+You are working on **project-gui**, a C++20 program with a Dear ImGui GUI (SDL3 + OpenGL 3)
 that manages C/C++ projects. Read `docs/prompts/README.md`, `CLAUDE.md` and
 `include/modules/module.hpp` first. The module exists as a placeholder in
 `src/modules/debugger/debugger_module.cpp`; replace the placeholder page
@@ -72,7 +72,7 @@ ptrace, hence `detect_leaks=0`). Mention this on the page.
 
 ## Design
 
-- Core, no wx: `include/core/debug_launch.hpp` / `src/core/debug_launch.cpp`
+- Core, no GUI: `include/core/debug_launch.hpp` / `src/core/debug_launch.cpp`
   - `struct DebugTarget { std::filesystem::path program; std::string label; bool exists, stale; };`
   - `std::vector<DebugTarget> debug_targets(const Project&)` (exe, examples, tests)
   - `std::string gdb_command(const Project&, const DebugTarget&, const DebugOptions&)`
@@ -81,7 +81,7 @@ ptrace, hence `detect_leaks=0`). Mention this on the page.
   - `Breakpoints` load/save to `.pgui/debug/breakpoints.gdb`, `to_lldb()`
   - `int ptrace_scope()` (reads /proc, -1 when absent)
 - GUI: `src/modules/debugger/debugger_panel.{hpp,cpp}`; the module's
-  `create_panel()` returns it, `implemented()` returns true,
+  `draw()` draws it, `implemented()` returns true,
   `on_project_changed()` reloads targets and breakpoints.
 - Settings (`[debug]` in project.pgui): `debugger = gdb`, `args =`,
   `env =` (space-separated NAME=value), `cwd =`, `program =` (last choice).

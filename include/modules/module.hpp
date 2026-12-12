@@ -3,7 +3,8 @@
 // Every tool in the "Tools" tab is a ToolModule. A module:
 //   * describes itself (id, name, summary) and the programs it needs
 //     (requirements(): gdb, perf, bear...), which the GUI checks on PATH;
-//   * builds its own page with create_panel(); the page gets the shared
+//   * draws its own page every frame with draw() (Dear ImGui, immediate
+//     mode); the page gets the shared
 //     ProjectContext (project, catalog, command runner, settings);
 //   * is told when the open project changes (on_project_changed).
 //
@@ -24,11 +25,10 @@
 #include <string>
 #include <vector>
 
-class wxWindow;
-
 namespace pgui {
 
 class ProjectContext;
+class PlaceholderPanel;
 
 // A program a module needs, checked with find_executable().
 struct ToolRequirement {
@@ -82,9 +82,10 @@ public:
     // false while the module is a placeholder
     virtual bool implemented() const { return false; }
 
-    // (wxWindow* parent, ProjectContext& ctx)
-    // creates the module's page; the default builds the placeholder page
-    virtual wxWindow* create_panel(wxWindow* parent, ProjectContext& ctx);
+    // (ProjectContext& ctx)
+    // draws the module's page into the current window (every frame); the
+    // default draws the placeholder page
+    virtual void draw(ProjectContext& ctx);
 
     // (ProjectContext& ctx)
     // called after a project is opened, closed or saved; the default
@@ -95,8 +96,8 @@ public:
     std::filesystem::path prompt_file() const;
 
 private:
-    // the page built by the default create_panel(), refreshed on changes
-    class PlaceholderPanel* placeholder_ = nullptr;
+    // the page drawn by the default draw(), refreshed on changes
+    std::shared_ptr<PlaceholderPanel> placeholder_;
 };
 
 // one instance of every module, in Tools-tab order

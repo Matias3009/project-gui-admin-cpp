@@ -170,6 +170,10 @@ std::string generate_config_mk(const Project& p, const LibraryCatalog& catalog_i
     o << lib_lines.str();
     o << "# vendored code: fetched by `make deps`, compiled with the project\n";
     o << assign("VENDOR_DIRS", join(vendor_dirs));
+    if (bundles_libraries(p) && !vendor_dirs.empty()) {
+        o << "# bundled: the clones lose their .git and are committed with the project\n";
+        o << assign("BUNDLE_DEPS", "yes");
+    }
     if (vendor_srcs.empty()) {
         o << assign("VENDOR_SRCS", "");
     } else {
@@ -394,6 +398,7 @@ ifneq ($(strip $(VENDOR_DIRS)),)
 $(VENDOR_DIRS):
 \t@test -n "$(VENDOR_GIT_$@)" || { echo "$@ is missing and has no git url"; exit 1; }
 \tgit clone --depth 1 $(if $(VENDOR_REF_$@),--branch $(VENDOR_REF_$@)) $(VENDOR_GIT_$@) $@
+\t$(if $(filter yes,$(BUNDLE_DEPS)),rm -rf $@/.git)
 
 # a vendored source that is missing means its repository was not fetched yet
 ifneq ($(strip $(VENDOR_SRCS)),)
@@ -503,6 +508,12 @@ include .pgui/rules.mk
     return replace_all(text, "@TARGET@", p.target);
 }
 
+bool bundles_libraries(const Project& p)
+{
+    std::string v = p.extra("build", "bundle_deps");
+    return v == "true" || v == "yes" || v == "1";
+}
+
 std::string gitignore_block(const Project& p, const LibraryCatalog& catalog)
 {
     LibraryCatalog cat = catalog.with_project(p);
@@ -513,9 +524,10 @@ std::string gitignore_block(const Project& p, const LibraryCatalog& catalog)
     lines.push_back("/.pgui/analysis/");
     lines.push_back("/.pgui/profile/");
     lines.push_back("perf.data*");
-    for (const auto& id : cat.resolve(p.libraries))
-        if (const Library* lib = cat.find(id); lib && lib->kind == LibraryKind::Vendored)
-            add_unique(lines, "/" + lib->dir + "/");
+    if (!bundles_libraries(p))
+        for (const auto& id : cat.resolve(p.libraries))
+            if (const Library* lib = cat.find(id); lib && lib->kind == LibraryKind::Vendored)
+                add_unique(lines, "/" + lib->dir + "/");
     return std::string(kBlockBegin) + "\n" + join(lines, "\n") + "\n" + kBlockEnd + "\n";
 }
 

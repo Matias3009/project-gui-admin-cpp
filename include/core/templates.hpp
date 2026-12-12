@@ -91,6 +91,13 @@ struct CreateOptions {
     bool minidoc = true;
     // run git init and make a first commit
     bool git_init = true;
+    // clone the vendored (git) libraries now and keep them as part of the
+    // project (their .git removed, not git-ignored) instead of leaving them
+    // to `make deps`; stored as [build] bundle_deps = true
+    bool bundle_libraries = false;
+    // with bundle_libraries: run `make deps` while creating, so the first
+    // commit has the libraries (the GUI sets false and fetches in the background)
+    bool fetch_now = true;
 };
 
 // What create_project() did, for the log panel.
